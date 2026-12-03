@@ -22,14 +22,15 @@ import directories
 ### This was done, to declutter, and be able to quickly access pardis without scrolling
 pardir = directories.get_pardir()
 
+# this is an array of pardirs. For easy comparison of different experiments, like **plotdissipation** 
 pardirs = directories.get_pardirs()
 
 # mhd flag. If 0, we do Navier-Stokes, if 1, we expect a magnetic field
 mhd = 0
 
-# frame number for the energy spectrum and real space slice
+# frame number for the energy spectrum and real space slice. Keep in mind that the numbers may start higher than 0
 frame_number = "004"
-nx = 256
+nx = 128
 
 # Bad practice. We get the name (here it is something like nu1) and send it to plottung_util. 
 # If you comment this out, PU will use NAME = None
@@ -37,14 +38,18 @@ NAME = pardir.split('/')[-3:-2]
 PU.set_NAME(NAME)
 
 ### flags for specific diagnostics-------------------
-plotframe:          bool = 0
-plotmagnitudes:     bool = 0
-save_slice_mp4:     bool = 0
+# display of real space fields
+plotslice:          bool = 0
+plotfields:         bool = 0
+plotmagnitudes:     bool = 0    # plotfields must be 1
+saveslicemp4:       bool = 0    # plotfields must be 1
 
+# statistical distribuions
 plotstatistical:    bool = 0
 
+# energy related things
 plotenergy:         bool = 0
-plotspectrum:       bool = 1
+plotdissipation:    bool = 1
 plotspectra:        bool = 0
 opt_vis:            bool = 0
 ### -------------------------------------------------
@@ -66,12 +71,12 @@ axis_dict = {
 
 ### Frame. Fields are (b), v, w
 
-if plotframe or plotmagnitudes or plotstatistical:
+if plotslice or plotfields or plotstatistical:
     frame = IU.import_mhdt(pardir + f"frame.{frame_number}.strm", filetype="frame", nx=nx, return_v=True, mhd=mhd)
 else:
     frame = None
 
-if plotenergy or plotspectra or plotspectrum:
+if plotenergy or plotspectra or plotdissipation:
     ### Energy files
     # energy = import_mhdt(pardir + "diagoutput/" +f'energy.{frame_number}', filetype='energy', nx=nx)
     # or open all energy files in a directory
@@ -93,7 +98,7 @@ def added_powers(x:np.ndarray, A:np.float64, a:np.float64, b:np.float64) -> np.n
 
 
 #%% ------------------------------------------------------------------------------------------------------------
-if plotframe:
+if plotslice:
     ### This can be used to plot a single slice from a single frame.
     # define and fetch the frame we want to get.
     # folder = pardir
@@ -110,7 +115,7 @@ if plotframe:
     PU.plot_slice(frame_slice=frame[:, :, slc, [axis_dict[x_axis], axis_dict[y_axis]]],
                x_label=x_axis, y_label=y_axis)
 # %% -----------------------------------------------------------------------------------------------------------
-if plotmagnitudes:
+if plotfields:
     # folder = pardir
     # frame = IU.import_mhdt(folder + f"frame.{frame_number}.strm", filetype="frame", nx=nx, return_v=True, mhd=mhd)
 
@@ -132,12 +137,13 @@ if plotmagnitudes:
     x_axis = "v_x" 
     y_axis = "v_y"
 
-    PU.plot_magnitude(w_mag, label="vorticity")
-    PU.plot_magnitude(v_mag, label="velocity")
-    PU.plot_magnitude(srt_trace, label="strain rate")
-    PU.plot_magnitude(0.5 * w_mag**2, label="enstrophy")
+    if plotmagnitudes:
+        PU.plot_magnitude(w_mag, label="vorticity")
+        PU.plot_magnitude(v_mag, label="velocity")
+        PU.plot_magnitude(srt_trace, label="strain rate")
+        PU.plot_magnitude(0.5 * w_mag**2, label="enstrophy")
 
-    if save_slice_mp4:
+    if saveslicemp4:
         PU.animate_slices(w_mag, filename= pardir + frame_number + "vorticity.mp4", fieldlabel = "vorticity")
         PU.animate_slices(v_mag, filename= pardir + frame_number + "velocity.mp4", fieldlabel = "velocity")
         PU.animate_slices(srt_trace, filename= pardir + frame_number + "strainrate.mp4", fieldlabel = "strainrate")
@@ -215,67 +221,9 @@ if plotenergy:
 
 # %% -----------------------------------------------------------------------------------------------------------
 
-if plotspectrum:
-    # make one figure for all experiments
-    fig, ax = plt.subplots(2)
-
-    # iterate though all pardirs. Used to visualize Energy and dissipaion rates across multiple configurations
-    for i, pardir in enumerate(pardirs):
-
-        # get nu and mu from the dirctory
-        nu, mu = IU.extract_parameters(pardir)
-
-        # open single spectrum file
-        # must be done for every experiment, so cannot be outsourced to beginning of code
-        folder = pardir + "diagoutput/"
-        s1 = IU.import_mhdt(folder + f'spectra/Spectra.{frame_number}.0000',
-                        filetype='spectra', nx=nx)
-        
-        
-        # set the k vectors (They are whole numbers, since L=2pi)
-        k = s1['k']
-
-        # get the spectral dissipation density p(k) = (1/e_total) mu k^2nu E(k) 
-        # and integral Dissipation rate P(k_0) = integral(0 to k_0) p(k)
-        p, P = DU.P(s1['ek'], mu = mu, nu = nu)
-
-        # color magic so we can set all colors equal
-        color = plt.rcParams['axes.prop_cycle'].by_key()['color'][i]
-
-
-        # energy spectrum in te first panel
-        ax[0].loglog(k, s1['ek'] * k**(5/3), label=fr'$\nu = {nu}, \mu = {mu:.1e}$', color = color)
-
-        # dissipaion rate P(k_0)
-        # spectral dissipation density is irrelevant i think
-        # ax[1].plot(k, p, label=f'{NAME}: $p(k)$', linestyle=":")
-        ax[1].plot(k, P, label=fr'$\nu={nu}, \mu = {mu:.1e}$: $P(k_0)$', color = color)
-
-        # comparison with k^2nu. Seems good for large nu
-        A = 1/(k[-1])**(2*nu)
-        ax[1].plot(k, A*k**(2*nu), color = color, linestyle=":")
-
-        # TODO: adjust the mhd case accordingly
-        if mhd:
-            ax[0].loglog(k, s1['em'] * k**(5/3), label='Emag')
-
-    # generic formating
-    ax[0].legend()
-    ax[0].set_xlabel('$k$')
-    ax[1].legend()
-    ax[1].set_xlabel('$k$')
-    
-    ax[0].set_ylabel(r'$E_\mathrm{kin}$')
-    ax[0].set_title("Energy-Spectrum")
-    ax[0].grid()
-
-    ax[1].set_ylabel(r'$P(k_0)$')
-    ax[1].set_title("Dissipation rate")
-    ax[1].set_xscale("log")
-    # ax[1].set_yscale("log")
-    ax[1].grid()
-
-    fig.tight_layout()
+### MAIN METHOD FOR HYPERVISCOSITY
+if plotdissipation:
+    PU.plot_dissipation(pardirs=pardirs, frame_number=frame_number, nx=nx, mhd=mhd)
     
 # %% -----------------------------------------------------------------------------------------------------------
 

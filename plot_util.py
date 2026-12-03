@@ -4,6 +4,9 @@ from matplotlib.animation import FuncAnimation
 from matplotlib.colors import LogNorm
 from field_types import *
 
+import import_util as IU
+import diagnostic_util as DU
+
 import numpy as np
 
 NAME = None
@@ -68,27 +71,12 @@ def plot_magnitude(scalar_field:np.ndarray, label:str, threshold:np.float64 = 1.
     plt.tight_layout()
 
 
-def animate_slices(field,filename, fieldlabel,
-                fps=10, dpi=150, vmin=None, vmax=None):
+def animate_slices(field, filename, fieldlabel,
+                   fps=10, dpi=150, vmin=None, vmax=None,
+                   nlevels=10):
     """
-    Animate XY slices of a 3D scalar field along the z direction.
-
-    Parameters
-    ----------
-    field : np.ndarray
-        3D scalar field with shape (nx, ny, nz).
-    filename : str
-        Output filename (.mp4 or .gif).
-    fps : int
-        Frames per second.
-    cmap : str
-        Matplotlib colormap.
-    vmin, vmax : float, optional
-        Color scale limits. If None, use global field min/max.
-    figsize : tuple
-        Figure size.
-    dpi : int
-        Output resolution.
+    Animate XY slices of a 3D scalar field along the z direction,
+    including contour lines for every slice.
     """
 
     field = np.asarray(field)
@@ -107,23 +95,58 @@ def animate_slices(field,filename, fieldlabel,
     fig, ax = plt.subplots(figsize=(7, 6))
 
     # Initial slice
+    data = field[:, :, 0].T
+
     im = ax.imshow(
-        field[:, :, 0].T,
+        data,
         origin="lower",
         cmap="plasma",
-        aspect="auto"
+        aspect="auto",
+        vmin=vmin,
+        vmax=vmax
+    )
+
+    # Initial contours
+    levels = np.linspace(vmin, vmax, nlevels)
+    contours = ax.contour(
+        data,
+        levels=levels,
+        colors="white",
+        linewidths=0.8,
+        origin="lower"
     )
 
     cbar = fig.colorbar(im, ax=ax)
-    cbar.set_label("Scalar field")
+    cbar.set_label(fieldlabel)
 
-    title = ax.set_title("z = 0")
+    title = ax.set_title(f"{NAME} - {fieldlabel} XY slice at z = 0")
     ax.set_xlabel("x")
     ax.set_ylabel("y")
 
     def update(k):
-        im.set_data(field[:, :, k].T)
-        title.set_text(f"{NAME} - {fieldlabel} XY slice at z = {k}")
+        nonlocal contours
+
+        data = field[:, :, k].T
+
+        # Update image
+        im.set_data(data)
+
+        # Remove previous contours
+        contours.remove()
+
+        # Draw new contours
+        contours = ax.contour(
+            data,
+            levels=levels,
+            colors="white",
+            linewidths=0.8,
+            origin="lower"
+        )
+
+        title.set_text(
+            f"{NAME} - {fieldlabel} XY slice at z = {k}"
+        )
+
         return im, title
 
     anim = FuncAnimation(
@@ -136,20 +159,10 @@ def animate_slices(field,filename, fieldlabel,
 
     # Save animation
     if filename.endswith(".mp4"):
-        anim.save(
-            filename,
-            writer="ffmpeg",
-            fps=fps,
-            dpi=dpi
-        )
+        anim.save(filename, writer="ffmpeg", fps=fps, dpi=dpi)
 
     elif filename.endswith(".gif"):
-        anim.save(
-            filename,
-            writer="pillow",
-            fps=fps,
-            dpi=dpi
-        )
+        anim.save(filename, writer="pillow", fps=fps, dpi=dpi)
 
     else:
         raise ValueError("Use .mp4 or .gif as output format")
@@ -221,6 +234,67 @@ def plot_spectra_2D(spectra):
     ax.grid()
     ax.legend()
 
+def plot_dissipation(pardirs, frame_number, nx, mhd):
+    # make one figure for all experiments
+        fig, ax = plt.subplots(2)
+    
+        # iterate though all pardirs. Used to visualize Energy and dissipaion rates across multiple configurations
+        for i, pardir in enumerate(pardirs):
+    
+            # get nu and mu from the dirctory
+            nu, mu = IU.extract_parameters(pardir)
+    
+            # open single spectrum file
+            # must be done for every experiment, so cannot be outsourced to beginning of code
+            folder = pardir + "diagoutput/"
+            s1 = IU.import_mhdt(folder + f'spectra/Spectra.{frame_number}.0000',
+                            filetype='spectra', nx=nx)
+            
+            
+            # set the k vectors (They are whole numbers, since L=2pi)
+            k = s1['k']
+    
+            # get the spectral dissipation density p(k) = (1/e_total) mu k^2nu E(k) 
+            # and integral Dissipation rate P(k_0) = integral(0 to k_0) p(k)
+            p, P = DU.P(s1['ek'], mu = mu, nu = nu)
+    
+            # color magic so we can set all colors equal
+            color = plt.rcParams['axes.prop_cycle'].by_key()['color'][i]
+    
+    
+            # energy spectrum in te first panel
+            ax[0].loglog(k, s1['ek'] * k**(5/3), label=fr'$\nu = {nu}, \mu = {mu:.1e}$', color = color)
+    
+            # dissipaion rate P(k_0)
+            # spectral dissipation density is irrelevant i think
+            # ax[1].plot(k, p, label=f'{NAME}: $p(k)$', linestyle=":")
+            ax[1].plot(k, P, label=fr'$\nu={nu}, \mu = {mu:.1e}$: $P(k_0)$', color = color)
+    
+            # comparison with k^2nu. Seems good for large nu
+            A = 1/(k[-1])**(2*nu)
+            ax[1].plot(k, A*k**(2*nu), color = color, linestyle=":", label=r"$k^{2\nu}$")
+    
+            # TODO: adjust the mhd case accordingly
+            if mhd:
+                ax[0].loglog(k, s1['em'] * k**(5/3), label='Emag')
+    
+        # generic formating
+        ax[0].legend()
+        ax[0].set_xlabel('$k$')
+        ax[1].legend()
+        ax[1].set_xlabel('$k$')
+        
+        ax[0].set_ylabel(r'$E_\mathrm{kin}$')
+        ax[0].set_title("Energy-Spectrum")
+        ax[0].grid()
+    
+        ax[1].set_ylabel(r'$P(k_0)$')
+        ax[1].set_title("Dissipation rate")
+        ax[1].set_xscale("log")
+        # ax[1].set_yscale("log")
+        ax[1].grid()
+    
+        fig.tight_layout()
 
 #################################################
 ###             statistical plots             ###
