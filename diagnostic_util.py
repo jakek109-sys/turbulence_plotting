@@ -64,6 +64,19 @@ def P(spectrum:np.ndarray, mu:np.float64, nu:int) -> np.ndarray:
 ###               Derivatives              ###
 ##############################################
 
+def win_avg_deriv(x:np.ndarray, y:np.ndarray, window:int) -> np.ndarray:
+    dy = np.zeros_like(y)
+
+    # get second order deriv throughout array
+    for i, y in enumerate(y[1:-2]):
+        dy[i] = (y[i+1] - y[i-1])/2     # we use, that dk = 1
+
+    # edge cases
+    dy[0] = y[1] - y[0]
+    dy[-1] = y[-1] - y[-2]
+
+    return dy
+
 
 
 

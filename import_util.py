@@ -2,6 +2,8 @@ import numpy as np
 import struct
 import os
 import re
+import pandas as pd
+
 import fourier_util as FU
 
 
@@ -251,4 +253,47 @@ def extract_parameters(file_path):
 
     return nu, mu
 
+# # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
+###################################################################################
+###     EXPORT      EXPORT      EXPORT      EXPORT      EXPORT      EXPORT      ###
+###################################################################################
+# # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
+
+def write_hypervis_df(nx:int, nu:int, mu:np.float64, k0:int, filename:str = "hypervis_df.parquet", **kwargs):
+    # Create a new entry
+    new_entry = {
+        "nx": nx,
+        "nu": nu,
+        "mu": mu,
+        "k0": k0,
+        **kwargs
+    }
+
+    new_df = pd.DataFrame([new_entry])
+    
+    # Read existing file or create a new DataFrame
+    if os.path.exists(filename):
+        df = pd.read_parquet(filename)
+
+        mask = (
+            (df["nx"] == nx) &
+            (df["nu"] == nu) &
+            (df["mu"] == mu) &
+            (df["k0"] == k0)
+        )
+
+        if mask.any():
+            idx = df.index[mask][0]
+
+            # Update only the supplied values
+            for key, value in new_entry.items():
+                df.loc[idx, key] = value
+
+        else:
+            df = pd.concat([df, new_df], ignore_index=True)
+
+    else:
+        df = new_df
+
+    return df
 
