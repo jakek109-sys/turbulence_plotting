@@ -60,5 +60,12 @@ def P(spectrum:np.ndarray, mu:np.float64, nu:int) -> np.ndarray:
 
     return p / P[-1], P / P[-1]
 
+##############################################
+###               Derivatives              ###
+##############################################
+
+
+
+
 if __name__ == "__main__":
     velocity_distribution(np.zeros([100, 100, 100, 3]))
